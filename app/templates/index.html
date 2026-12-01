@@ -44,7 +44,7 @@
                             <select id="wa_tenant_select" name="tenant_id" onchange="syncTenantSelect(this.value)" required class="w-full bg-slate-950 border border-emerald-700/60 rounded-lg p-2.5 text-white text-sm">
                                 <option value="">-- Choose Kirayedar --</option>
                                 {% for item in tenants_with_readings %}
-                                <option value="{{ item.tenant.id }}" data-rent="{{ item.tenant.monthly_rent }}" data-last-reading="{{ item.last_reading }}">{{ item.tenant.room_number }} - {{ item.tenant.name }} (Fixed: ₹{{ item.tenant.monthly_rent }})</option>
+                                <option value="{{ item.tenant.id }}" data-rent="{{ item.tenant.monthly_rent }}" data-last-reading="{{ item.last_reading }}" data-pending-due="{{ item.pending_due }}">{{ item.tenant.room_number }} - {{ item.tenant.name }} (Fixed: ₹{{ item.tenant.monthly_rent }})</option>
                                 {% endfor %}
                             </select>
                         </div>
@@ -112,6 +112,24 @@
                             </div>
                         </div>
 
+                        <!-- PREVIOUS PENDING DUES CHECKBOX & MINUS AMOUNT BOX -->
+                        <div class="grid grid-cols-2 gap-2 bg-slate-950/80 p-2.5 rounded-xl border border-amber-700/40">
+                            <div class="flex flex-col justify-between">
+                                <label class="flex items-center gap-1.5 text-[11px] font-bold text-amber-400 cursor-pointer">
+                                    <input type="checkbox" id="wa_include_pending" name="include_pending" value="1" checked onchange="calculateLiveTotal()" class="rounded bg-slate-900 border-slate-700 text-amber-500">
+                                    <span>Add Pending Due</span>
+                                </label>
+                                <div class="mt-1 flex items-center gap-1">
+                                    <span class="text-xs text-slate-400">₹</span>
+                                    <input type="number" step="0.01" id="wa_pending_amount" name="pending_amount" value="0.0" oninput="calculateLiveTotal()" class="w-full bg-slate-900 border border-slate-700 rounded p-1.5 text-xs text-amber-300 font-bold">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] text-rose-400 font-bold mb-1">Minus / Discount (-₹)</label>
+                                <input type="number" step="0.01" id="wa_minus_amount" name="minus_amount" value="0.0" placeholder="0" oninput="calculateLiveTotal()" class="w-full bg-slate-900 border border-rose-700/60 rounded p-1.5 text-xs text-rose-300 font-bold">
+                            </div>
+                        </div>
+
                         <!-- LIVE BREAKUP & TOTAL DUE HIGHLIGHT BOX -->
                         <div class="bg-slate-950/90 p-3 rounded-xl border border-emerald-600/40 space-y-1.5">
                             <div class="flex items-center justify-between text-xs text-slate-300">
@@ -125,6 +143,14 @@
                             <div class="flex items-center justify-between text-xs text-slate-400">
                                 <span>Paani Shulk (₹100/mo × <span id="wa_water_mo_disp">1</span>):</span>
                                 <span id="wa_water_amt_display" class="font-semibold text-cyan-400">₹100.0</span>
+                            </div>
+                            <div id="wa_pending_row" style="display: none;" class="flex items-center justify-between text-xs text-amber-400">
+                                <span>+ Pichhla Pending Due:</span>
+                                <span id="wa_pending_disp" class="font-semibold">+₹0.0</span>
+                            </div>
+                            <div id="wa_minus_row" style="display: none;" class="flex items-center justify-between text-xs text-rose-400">
+                                <span>- Minus / Discount:</span>
+                                <span id="wa_minus_disp" class="font-semibold">-₹0.0</span>
                             </div>
                             <div class="pt-1.5 border-t border-slate-800 flex items-center justify-between">
                                 <span class="text-xs uppercase tracking-wider font-extrabold text-emerald-400">Kul Rashi (Total Due):</span>
@@ -150,7 +176,7 @@
                             <label class="block text-xs uppercase text-slate-400 font-bold mb-1">Select Tenant</label>
                             <select id="main_tenant_select" name="tenant_id" onchange="syncTenantSelect(this.value)" required class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-white">
                                 {% for item in tenants_with_readings %}
-                                <option value="{{ item.tenant.id }}" data-rent="{{ item.tenant.monthly_rent }}" data-last-reading="{{ item.last_reading }}">{{ item.tenant.room_number }} - {{ item.tenant.name }} (Fixed: ₹{{ item.tenant.monthly_rent }})</option>
+                                <option value="{{ item.tenant.id }}" data-rent="{{ item.tenant.monthly_rent }}" data-last-reading="{{ item.last_reading }}" data-pending-due="{{ item.pending_due }}">{{ item.tenant.room_number }} - {{ item.tenant.name }} (Fixed: ₹{{ item.tenant.monthly_rent }})</option>
                                 {% endfor %}
                             </select>
                         </div>
@@ -803,7 +829,11 @@
             const units = Math.max(0, (currReading - prevReading));
             const elecRate = 7.5;
             const elecAmount = units * elecRate;
-            const totalDue = totalFixedRent + totalWater + elecAmount + otherCharges;
+            const includePending = document.getElementById('wa_include_pending') ? document.getElementById('wa_include_pending').checked : false;
+            const pendingAmt = includePending ? (parseFloat(document.getElementById('wa_pending_amount').value) || 0.0) : 0.0;
+            const minusAmt = parseFloat(document.getElementById('wa_minus_amount').value) || 0.0;
+
+            const totalDue = Math.max(0, totalFixedRent + totalWater + elecAmount + otherCharges + pendingAmt - minusAmt);
 
             // UI Displays Update
             document.getElementById('wa_months_display').innerText = monthCount + ' mo';
@@ -813,6 +843,19 @@
             document.getElementById('wa_elec_amt_display').innerText = '₹' + elecAmount.toFixed(1);
             document.getElementById('wa_water_mo_disp').innerText = monthCount;
             document.getElementById('wa_water_amt_display').innerText = '₹' + totalWater.toFixed(1);
+
+            const pendingRow = document.getElementById('wa_pending_row');
+            if (pendingRow) {
+                pendingRow.style.display = pendingAmt > 0 ? 'flex' : 'none';
+                document.getElementById('wa_pending_disp').innerText = '+₹' + pendingAmt.toFixed(1);
+            }
+
+            const minusRow = document.getElementById('wa_minus_row');
+            if (minusRow) {
+                minusRow.style.display = minusAmt > 0 ? 'flex' : 'none';
+                document.getElementById('wa_minus_disp').innerText = '-₹' + minusAmt.toFixed(1);
+            }
+
             document.getElementById('wa_total_pay_display').innerText = '₹' + totalDue.toFixed(1);
         }
 
@@ -837,6 +880,18 @@
             }
             const prevInput = document.getElementById('wa_prev_reading');
             if (prevInput) prevInput.value = lastReading;
+
+            let pendingDue = 0.0;
+            if (waSelect) {
+                const opt = waSelect.querySelector(`option[value="${tenantId}"]`);
+                if (opt && opt.dataset.pendingDue) {
+                    pendingDue = parseFloat(opt.dataset.pendingDue) || 0.0;
+                }
+            }
+            const pendingInput = document.getElementById('wa_pending_amount');
+            const pendingChk = document.getElementById('wa_include_pending');
+            if (pendingInput) pendingInput.value = pendingDue;
+            if (pendingChk) pendingChk.checked = (pendingDue > 0);
             
             const recordPrevInput = document.getElementById('record_prev_reading');
             if (recordPrevInput) recordPrevInput.value = lastReading;
