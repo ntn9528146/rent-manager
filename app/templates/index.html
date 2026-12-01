@@ -49,14 +49,13 @@
                             </select>
                         </div>
 
-                        <!-- 12 MONTHS CHECKBOX SELECTOR (Default Current Month Checked) -->
+                        <!-- 12 MONTHS CHECKBOX SELECTOR -->
                         <div class="bg-slate-950/80 p-3 rounded-xl border border-slate-800 space-y-2">
                             <label class="block text-[11px] font-bold text-amber-400 uppercase tracking-wider flex items-center justify-between">
                                 <span>Mahine Select Karein (Pure Saal Ke Mahine) 📅</span>
                                 <span id="selected_month_count" class="text-indigo-400 font-bold text-[10px]">1 Mahina Selected</span>
                             </label>
                             
-                            <!-- 12 Month Grid -->
                             <div class="grid grid-cols-3 gap-1.5 text-[11px] max-h-36 overflow-y-auto p-1 bg-slate-900/60 rounded border border-slate-800">
                                 {% set cur_yr = current_month_picker.split('-')[0] %}
                                 {% set months_list = [
@@ -74,7 +73,7 @@
                             </div>
                         </div>
 
-                        <!-- Paani Shulk Display & Other Charges Dropdown -->
+                        <!-- Paani Shulk & Other Charges Dropdown -->
                         <div class="grid grid-cols-2 gap-2">
                             <div>
                                 <label class="block text-[11px] text-slate-400 font-semibold mb-1">Paani Shulk (₹100/mo)</label>
@@ -89,7 +88,6 @@
                             </div>
                         </div>
 
-                        <!-- Dynamic Box: What is in Other? -->
                         <div id="other_custom_name_box" class="space-y-1">
                             <label class="block text-[11px] text-amber-300 font-semibold">Other me kya charge hai? (Naam likhein)</label>
                             <input type="text" name="other_custom_name" placeholder="Jaise: Safai / Maintenance / Repair" class="w-full bg-slate-950 border border-slate-700 rounded p-1.5 text-xs text-white">
@@ -176,7 +174,7 @@
                             <label class="block text-xs uppercase text-slate-400 font-bold mb-1">Select Tenant</label>
                             <select id="main_tenant_select" name="tenant_id" onchange="syncTenantSelect(this.value)" required class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-white">
                                 {% for item in tenants_with_readings %}
-                                <option value="{{ item.tenant.id }}" data-rent="{{ item.tenant.monthly_rent }}" data-last-reading="{{ item.last_reading }}" data-pending-due="{{ item.pending_due }}">{{ item.tenant.room_number }} - {{ item.tenant.name }} (Fixed: ₹{{ item.tenant.monthly_rent }})</option>
+                                <option value="{{ item.tenant.id }}" data-rent="{{ item.tenant.monthly_rent }}" data-last-reading="{{ item.last_reading }}">{{ item.tenant.room_number }} - {{ item.tenant.name }} (Fixed: ₹{{ item.tenant.monthly_rent }})</option>
                                 {% endfor %}
                             </select>
                         </div>
@@ -329,34 +327,52 @@
                                 </div>
                             </div>
 
-                            <!-- Police Satyapan Box -->
+                            <!-- Police Satyapan Box (6-Month Expiry Tracker & 1-Click Renewal Alert) -->
                             <div class="mt-3 pt-3 border-t border-slate-800 bg-slate-900/50 p-3 rounded-lg">
                                 <span class="text-xs font-bold text-rose-400 uppercase tracking-wider flex items-center gap-1.5 mb-2">
-                                    <span>🛡️</span> Police Satyapan Record
+                                    <span>🛡️</span> Police Satyapan Record (6-Month Validity)
                                 </span>
                                 {% for v in t.verifications %}
-                                <div class="flex items-center justify-between bg-slate-950 border border-slate-800 p-2.5 rounded-lg text-xs mb-2">
-                                    <div>
-                                        <p class="font-semibold text-slate-200">
-                                            Thana: <span class="text-amber-300">{{ v.police_station }}</span> 
-                                            <span class="ml-2 text-[10px] px-2 py-0.5 rounded {% if v.status == 'Verified' %}bg-emerald-950 text-emerald-300 border border-emerald-700{% else %}bg-amber-950 text-amber-300 border border-amber-700{% endif %}">
-                                                {{ v.status }}
-                                            </span>
-                                        </p>
-                                        <p class="text-[11px] text-slate-400 mt-0.5">
-                                            Ref No: {{ v.verification_ref_no or 'N/A' }} | Date: {{ v.submission_date }}
-                                            {% if v.document_path %}
-                                            | <a href="{{ v.document_path }}" target="_blank" class="text-cyan-400 underline font-semibold">View Police File</a>
-                                            {% endif %}
-                                        </p>
+                                {% set exp_info = police_expiry_info.get(v.id, {'expiry_str': 'N/A', 'days_left': 180, 'is_urgent': False}) %}
+                                <div class="bg-slate-950 border {% if exp_info.is_urgent %}border-rose-600/60{% else %}border-slate-800{% endif %} p-2.5 rounded-lg text-xs mb-2 space-y-2">
+                                    <div class="flex items-center justify-between">
+                                        <div>
+                                            <p class="font-semibold text-slate-200">
+                                                Thana: <span class="text-amber-300">{{ v.police_station }}</span> 
+                                                <span class="ml-2 text-[10px] px-2 py-0.5 rounded {% if v.status == 'Verified' %}bg-emerald-950 text-emerald-300 border border-emerald-700{% else %}bg-amber-950 text-amber-300 border border-amber-700{% endif %}">
+                                                    {{ v.status }}
+                                                </span>
+                                            </p>
+                                            <p class="text-[11px] text-slate-400 mt-0.5">
+                                                Ref No: {{ v.verification_ref_no or 'N/A' }} | Date: {{ v.submission_date }}
+                                                {% if v.document_path %}
+                                                | <a href="{{ v.document_path }}" target="_blank" class="text-cyan-400 underline font-semibold">View File</a>
+                                                {% endif %}
+                                            </p>
+                                        </div>
+                                        <div class="flex items-center gap-1">
+                                            <a href="/police/{{ v.id }}/delete" onclick="return confirm('Delete police record?')" class="text-[10px] bg-rose-500/20 text-rose-300 px-2 py-0.5 rounded">Del</a>
+                                        </div>
                                     </div>
-                                    <div class="flex items-center gap-1">
-                                        <button type="button" onclick="openModal('edit-police-modal-{{ v.id }}')" class="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded">Edit</button>
-                                        <a href="/police/{{ v.id }}/delete" onclick="return confirm('Delete police record?')" class="text-[10px] bg-rose-500/20 text-rose-300 px-2 py-0.5 rounded">Del</a>
+
+                                    <!-- 15-Day Expiry Alert Banner & WhatsApp Renewal Trigger -->
+                                    <div class="flex flex-wrap items-center justify-between gap-2 {% if exp_info.is_urgent %}bg-rose-950/50 border-rose-600/50 text-rose-200{% else %}bg-amber-950/30 border-amber-600/30 text-amber-300{% endif %} border px-2.5 py-1.5 rounded-lg">
+                                        <div class="text-[11px]">
+                                            {% if exp_info.days_left < 0 %}
+                                                <span>🚨 <b>EXPIRED</b> ({{ exp_info.expiry_str }}) - Turant renew karwayein!</span>
+                                            {% elif exp_info.days_left <= 15 %}
+                                                <span>⚠️ <b>{{ exp_info.days_left }} din bache hain!</b> (Valid till: {{ exp_info.expiry_str }})</span>
+                                            {% else %}
+                                                <span>⏳ Valid till: <b>{{ exp_info.expiry_str }}</b> ({{ exp_info.days_left }} din bache hain)</span>
+                                            {% endif %}
+                                        </div>
+                                        <a href="/police/send-expiry-alert/{{ v.id }}" target="_blank" class="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] px-2.5 py-1 rounded shadow">
+                                            <span>📲 Send Renewal Alert</span>
+                                        </a>
                                     </div>
                                 </div>
                                 {% else %}
-                                <p class="text-xs text-slate-500 italic mb-2">Abhi tak police stayan upload nahi hai.</p>
+                                <p class="text-xs text-slate-500 italic mb-2">Abhi tak police satyapan upload nahi hai.</p>
                                 {% endfor %}
 
                                 <details class="group">
@@ -672,31 +688,6 @@
         {% endfor %}
     {% endfor %}
 
-    <!-- Police Verification Edit Modals -->
-    {% for t in tenants %}
-        {% for v in t.verifications %}
-        <div id="edit-police-modal-{{ v.id }}" style="display: none;" class="fixed inset-0 z-50 items-center justify-center bg-black/80 p-4">
-            <div class="bg-slate-900 border border-slate-700 p-6 rounded-2xl max-w-md w-full space-y-3 shadow-2xl">
-                <div class="flex items-center justify-between pb-2 border-b border-slate-800">
-                    <h3 class="font-bold text-sm text-rose-400">Edit Police Satyapan - {{ t.name }}</h3>
-                    <button type="button" onclick="closeModal('edit-police-modal-{{ v.id }}')" class="text-slate-400 hover:text-white font-bold text-sm">✕</button>
-                </div>
-                <form action="/police/{{ v.id }}/edit" method="POST" enctype="multipart/form-data" class="space-y-2 text-xs">
-                    <input type="text" name="police_station" value="{{ v.police_station }}" required class="w-full bg-slate-950 border border-slate-700 p-2 rounded text-white">
-                    <div class="grid grid-cols-2 gap-2">
-                        <input type="text" name="verification_ref_no" value="{{ v.verification_ref_no or '' }}" class="w-full bg-slate-950 border border-slate-700 p-2 rounded text-white">
-                        <input type="date" name="submission_date" value="{{ v.submission_date }}" class="w-full bg-slate-950 border border-slate-700 p-2 rounded text-white">
-                    </div>
-                    <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
-                        <button type="button" onclick="closeModal('edit-police-modal-{{ v.id }}')" class="bg-slate-700 px-3 py-1.5 rounded text-white">Cancel</button>
-                        <button type="submit" class="bg-rose-600 hover:bg-rose-500 px-4 py-1.5 rounded text-white font-bold">Update</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-        {% endfor %}
-    {% endfor %}
-
     <!-- Payment Edit Modals -->
     {% for p in payments %}
     <div id="edit-pay-modal-{{ p.id }}" style="display: none;" class="fixed inset-0 z-50 items-center justify-center bg-black/80 p-4">
@@ -799,7 +790,7 @@
             }
         });
 
-        // LIVE REAL-TIME TOTAL DUE CALCULATOR (Multi-Month + Water Multiplier)
+        // LIVE REAL-TIME TOTAL DUE CALCULATOR
         function calculateLiveTotal() {
             const waSelect = document.getElementById('wa_tenant_select');
             let singleMonthRent = 0;
@@ -826,16 +817,15 @@
             const prevReading = parseFloat(document.getElementById('wa_prev_reading').value) || 0.0;
             const currReading = parseFloat(document.getElementById('wa_curr_reading').value) || 0.0;
 
-            const units = Math.max(0, (currReading - prevReading));
-            const elecRate = 7.5;
-            const elecAmount = units * elecRate;
             const includePending = document.getElementById('wa_include_pending') ? document.getElementById('wa_include_pending').checked : false;
             const pendingAmt = includePending ? (parseFloat(document.getElementById('wa_pending_amount').value) || 0.0) : 0.0;
             const minusAmt = parseFloat(document.getElementById('wa_minus_amount').value) || 0.0;
 
+            const units = Math.max(0, (currReading - prevReading));
+            const elecRate = 7.5;
+            const elecAmount = units * elecRate;
             const totalDue = Math.max(0, totalFixedRent + totalWater + elecAmount + otherCharges + pendingAmt - minusAmt);
 
-            // UI Displays Update
             document.getElementById('wa_months_display').innerText = monthCount + ' mo';
             document.getElementById('wa_single_rent_disp').innerText = singleMonthRent.toFixed(0);
             document.getElementById('wa_total_rent_disp').innerText = '₹' + totalFixedRent.toFixed(1);
@@ -859,7 +849,7 @@
             document.getElementById('wa_total_pay_display').innerText = '₹' + totalDue.toFixed(1);
         }
 
-        // SYNC DROPDOWNS & AUTO-LOAD ROOM'S LAST READING
+        // SYNC DROPDOWNS & AUTO-LOAD ROOM'S LAST READING + PENDING DUES
         function syncTenantSelect(tenantId) {
             if (!tenantId) return;
 
@@ -872,31 +862,27 @@
             if (filterSelect && filterSelect.value !== tenantId) filterSelect.value = tenantId;
 
             let lastReading = 0.0;
+            let pendingDue = 0.0;
             if (waSelect) {
                 const opt = waSelect.querySelector(`option[value="${tenantId}"]`);
                 if (opt && opt.dataset.lastReading) {
                     lastReading = parseFloat(opt.dataset.lastReading) || 0.0;
                 }
-            }
-            const prevInput = document.getElementById('wa_prev_reading');
-            if (prevInput) prevInput.value = lastReading;
-
-            let pendingDue = 0.0;
-            if (waSelect) {
-                const opt = waSelect.querySelector(`option[value="${tenantId}"]`);
                 if (opt && opt.dataset.pendingDue) {
                     pendingDue = parseFloat(opt.dataset.pendingDue) || 0.0;
                 }
             }
-            const pendingInput = document.getElementById('wa_pending_amount');
-            const pendingChk = document.getElementById('wa_include_pending');
-            if (pendingInput) pendingInput.value = pendingDue;
-            if (pendingChk) pendingChk.checked = (pendingDue > 0);
+            const prevInput = document.getElementById('wa_prev_reading');
+            if (prevInput) prevInput.value = lastReading;
             
             const recordPrevInput = document.getElementById('record_prev_reading');
             if (recordPrevInput) recordPrevInput.value = lastReading;
 
-            // Filter Profiles
+            const pendingInput = document.getElementById('wa_pending_amount');
+            const pendingChk = document.getElementById('wa_include_pending');
+            if (pendingInput) pendingInput.value = pendingDue;
+            if (pendingChk) pendingChk.checked = (pendingDue > 0);
+
             const tenantCards = document.querySelectorAll('.tenant-card');
             tenantCards.forEach(card => {
                 if (tenantId === 'all' || card.dataset.tenantId === String(tenantId)) {
@@ -906,7 +892,6 @@
                 }
             });
 
-            // Filter Payment History Records
             const paymentRows = document.querySelectorAll('.payment-row');
             paymentRows.forEach(row => {
                 if (tenantId === 'all' || row.dataset.tenantId === String(tenantId)) {
