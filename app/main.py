@@ -644,6 +644,7 @@ async def edit_payment(
     water_bill: Optional[str] = Form("0"),
     electricity_bill: Optional[str] = Form("0"),
     other_charges: Optional[str] = Form("0"),
+    minus_discount: Optional[str] = Form("0"),
     elec_prev_reading: Optional[str] = Form("0"),
     elec_curr_reading: Optional[str] = Form("0"),
     water_prev_reading: Optional[str] = Form("0"),
@@ -663,12 +664,13 @@ async def edit_payment(
         w_bill = safe_float(water_bill, 0.0)
         e_bill = safe_float(electricity_bill, 0.0)
         o_charges = safe_float(other_charges, 0.0)
+        m_disc = safe_float(minus_discount, 0.0)
 
         payment.fixed_rent = f_rent
         payment.water_bill = w_bill
         payment.electricity_bill = e_bill
         payment.other_charges = o_charges
-        payment.total_paid = f_rent + w_bill + e_bill + o_charges
+        payment.total_paid = max(0.0, round(f_rent + w_bill + e_bill + o_charges - m_disc, 2))
         payment.elec_prev_reading = safe_float(elec_prev_reading, 0.0)
         payment.elec_curr_reading = safe_float(elec_curr_reading, 0.0)
         payment.water_prev_reading = safe_float(water_prev_reading, 0.0)
@@ -683,8 +685,11 @@ async def edit_payment(
 
         if payment_mode and payment_mode.strip():
             payment.payment_mode = payment_mode.strip()
-        if notes is not None:
-            payment.notes = notes.strip()
+
+        clean_note = notes.strip() if notes is not None else ""
+        if m_disc > 0 and "Minus/Discount" not in clean_note:
+            clean_note = (clean_note + f" | Minus/Discount: -Rs.{m_disc}").strip(" |")
+        payment.notes = clean_note
 
         await db.commit()
     return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)

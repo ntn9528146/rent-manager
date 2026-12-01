@@ -549,7 +549,8 @@
                                         </button>
                                     </td>
                                     <td class="py-2.5 px-2 text-center">
-                                        <div class="flex items-center justify-center gap-1.5">
+                                        <div class="flex flex-wrap items-center justify-center gap-1">
+                                            <a href="/billing/resend-whatsapp/{{ p.id }}" title="Resend on WhatsApp" class="text-[10px] bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-300 px-2 py-1 rounded border border-emerald-500/40 font-semibold">📲 Resend</a>
                                             <button type="button" onclick="openModal('edit-pay-modal-{{ p.id }}')" class="cursor-pointer text-[10px] bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 px-2 py-1 rounded border border-amber-500/30">Edit</button>
                                             <a href="/payments/{{ p.id }}/delete" onclick="return confirm('Delete payment entry?')" class="text-[10px] bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 px-2 py-1 rounded border border-rose-500/30">Del</a>
                                         </div>
@@ -695,51 +696,62 @@
         {% endfor %}
     {% endfor %}
 
-    <!-- Payment Edit Modals -->
+    <!-- Detailed Payment Edit Modals (Auto Elec & Live Total Calculation) -->
     {% for p in payments %}
+    {% set inferred_disc = [0.0, ((p.fixed_rent + p.water_bill + p.electricity_bill + p.other_charges) - p.total_paid)|round(2)]|max %}
     <div id="edit-pay-modal-{{ p.id }}" style="display: none;" class="fixed inset-0 z-50 items-center justify-center bg-black/80 p-4">
-        <div class="bg-slate-900 border border-slate-700 p-6 rounded-2xl max-w-md w-full space-y-3 shadow-2xl">
+        <div class="bg-slate-900 border border-slate-700 p-6 rounded-2xl max-w-md w-full space-y-3 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div class="flex items-center justify-between pb-2 border-b border-slate-800">
-                <h3 class="font-bold text-sm text-indigo-400">Edit Payment ({{ p.tenant.name }} - {{ p.for_month }})</h3>
+                <h3 class="font-bold text-sm text-indigo-400">Detailed Bill Edit ({{ p.tenant.name }})</h3>
                 <button type="button" onclick="closeModal('edit-pay-modal-{{ p.id }}')" class="text-slate-400 hover:text-white font-bold text-sm">✕</button>
             </div>
-            <form action="/payments/{{ p.id }}/edit" method="POST" class="space-y-2 text-xs">
+            <form action="/payments/{{ p.id }}/edit" method="POST" class="space-y-2.5 text-xs">
                 <div class="grid grid-cols-2 gap-2">
                     <div>
-                        <label class="text-slate-400 text-[10px]">Rent Month</label>
+                        <label class="text-slate-400 text-[10px] font-bold">Rent Month</label>
                         <input type="text" name="for_month" value="{{ p.for_month }}" required class="w-full bg-slate-950 border border-slate-700 p-1.5 rounded text-white">
                     </div>
                     <div>
-                        <label class="text-slate-400 text-[10px]">Payment Date</label>
+                        <label class="text-slate-400 text-[10px] font-bold">Payment Date</label>
                         <input type="date" name="payment_date" value="{{ p.payment_date }}" class="w-full bg-slate-950 border border-slate-700 p-1.5 rounded text-white">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2 bg-slate-950/70 p-2 rounded-lg border border-slate-800">
+                    <div>
+                        <label class="text-cyan-400 text-[10px] font-bold">Elec Prev Reading</label>
+                        <input type="number" step="0.1" id="ed_prev_{{ p.id }}" name="elec_prev_reading" value="{{ p.elec_prev_reading }}" oninput="recalcEditModal({{ p.id }})" class="w-full bg-slate-900 border border-slate-700 p-1.5 rounded text-white">
+                    </div>
+                    <div>
+                        <label class="text-amber-400 text-[10px] font-bold">Elec Curr Reading</label>
+                        <input type="number" step="0.1" id="ed_curr_{{ p.id }}" name="elec_curr_reading" value="{{ p.elec_curr_reading }}" oninput="recalcEditModal({{ p.id }})" class="w-full bg-slate-900 border border-slate-700 p-1.5 rounded text-white">
                     </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                     <div>
                         <label class="text-slate-400 text-[10px]">Fixed Rent (₹)</label>
-                        <input type="number" step="0.01" name="fixed_rent" value="{{ p.fixed_rent }}" class="w-full bg-slate-950 border border-slate-700 p-1.5 rounded text-white">
+                        <input type="number" step="0.01" id="ed_rent_{{ p.id }}" name="fixed_rent" value="{{ p.fixed_rent }}" oninput="recalcEditModal({{ p.id }}, false)" class="w-full bg-slate-950 border border-slate-700 p-1.5 rounded text-white">
                     </div>
                     <div>
                         <label class="text-slate-400 text-[10px]">Water Bill (₹)</label>
-                        <input type="number" step="0.01" name="water_bill" value="{{ p.water_bill }}" class="w-full bg-slate-950 border border-slate-700 p-1.5 rounded text-white">
+                        <input type="number" step="0.01" id="ed_water_{{ p.id }}" name="water_bill" value="{{ p.water_bill }}" oninput="recalcEditModal({{ p.id }}, false)" class="w-full bg-slate-950 border border-slate-700 p-1.5 rounded text-white">
                     </div>
                     <div>
-                        <label class="text-slate-400 text-[10px]">Electricity Bill (₹)</label>
-                        <input type="number" step="0.01" name="electricity_bill" value="{{ p.electricity_bill }}" class="w-full bg-slate-950 border border-slate-700 p-1.5 rounded text-white">
+                        <label class="text-amber-300 text-[10px]">Electricity Bill (₹ @7.5/u)</label>
+                        <input type="number" step="0.01" id="ed_elec_{{ p.id }}" name="electricity_bill" value="{{ p.electricity_bill }}" oninput="recalcEditModal({{ p.id }}, false)" class="w-full bg-slate-950 border border-amber-600/50 p-1.5 rounded text-amber-300 font-bold">
                     </div>
                     <div>
                         <label class="text-slate-400 text-[10px]">Other Charges (₹)</label>
-                        <input type="number" step="0.01" name="other_charges" value="{{ p.other_charges }}" class="w-full bg-slate-950 border border-slate-700 p-1.5 rounded text-white">
+                        <input type="number" step="0.01" id="ed_other_{{ p.id }}" name="other_charges" value="{{ p.other_charges }}" oninput="recalcEditModal({{ p.id }}, false)" class="w-full bg-slate-950 border border-slate-700 p-1.5 rounded text-white">
                     </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                     <div>
-                        <label class="text-slate-400 text-[10px]">Elec Prev Reading</label>
-                        <input type="number" step="0.1" name="elec_prev_reading" value="{{ p.elec_prev_reading }}" class="w-full bg-slate-950 border border-slate-700 p-1.5 rounded text-white">
+                        <label class="text-rose-400 text-[10px] font-bold">Minus / Discount (-₹)</label>
+                        <input type="number" step="0.01" id="ed_disc_{{ p.id }}" name="minus_discount" value="{{ inferred_disc }}" oninput="recalcEditModal({{ p.id }}, false)" class="w-full bg-slate-950 border border-rose-600/50 p-1.5 rounded text-rose-300 font-bold">
                     </div>
-                    <div>
-                        <label class="text-slate-400 text-[10px]">Elec Curr Reading</label>
-                        <input type="number" step="0.1" name="elec_curr_reading" value="{{ p.elec_curr_reading }}" class="w-full bg-slate-950 border border-slate-700 p-1.5 rounded text-white">
+                    <div class="bg-emerald-950/40 border border-emerald-700/50 rounded-lg p-1.5 flex flex-col justify-center items-end">
+                        <span class="text-[9px] text-emerald-300 uppercase">Updated Net Total</span>
+                        <span id="ed_total_disp_{{ p.id }}" class="text-sm font-black text-emerald-400">₹{{ p.total_paid }}</span>
                     </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
@@ -758,7 +770,7 @@
                 </div>
                 <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
                     <button type="button" onclick="closeModal('edit-pay-modal-{{ p.id }}')" class="bg-slate-700 px-3 py-1.5 rounded text-white">Cancel</button>
-                    <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 px-4 py-1.5 rounded text-white font-bold">Update</button>
+                    <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 px-4 py-1.5 rounded text-white font-bold">Save & Update Bill</button>
                 </div>
             </form>
         </div>
@@ -767,6 +779,23 @@
 
     <!-- JavaScript Handlers -->
     <script>
+        function recalcEditModal(pid, updateElecFromReading = true) {
+            const prev = parseFloat(document.getElementById('ed_prev_' + pid).value) || 0;
+            const curr = parseFloat(document.getElementById('ed_curr_' + pid).value) || 0;
+            const elecInput = document.getElementById('ed_elec_' + pid);
+            if (updateElecFromReading) {
+                const units = Math.max(0, curr - prev);
+                elecInput.value = (units * 7.5).toFixed(2);
+            }
+            const rent = parseFloat(document.getElementById('ed_rent_' + pid).value) || 0;
+            const water = parseFloat(document.getElementById('ed_water_' + pid).value) || 0;
+            const elec = parseFloat(elecInput.value) || 0;
+            const other = parseFloat(document.getElementById('ed_other_' + pid).value) || 0;
+            const disc = parseFloat(document.getElementById('ed_disc_' + pid).value) || 0;
+            const net = Math.max(0, rent + water + elec + other - disc);
+            document.getElementById('ed_total_disp_' + pid).innerText = '₹' + net.toFixed(1);
+        }
+
         function openModal(id) {
             const m = document.getElementById(id);
             if (m) m.style.display = 'flex';
