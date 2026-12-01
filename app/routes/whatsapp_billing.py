@@ -59,13 +59,10 @@ async def send_whatsapp_bill(
     total_water = round(DEFAULT_WATER_PER_MONTH * month_count, 2)
     other_amt = float(other_charges) if other_charges else 0.0
 
-    # Pending & Minus Calculations
     applied_pending = round(float(pending_amount), 2) if (include_pending and pending_amount > 0) else 0.0
     applied_minus = round(float(minus_amount), 2) if (minus_amount and minus_amount > 0) else 0.0
 
-    # Current month's own bill (jo DB mein new entry ke roop mein save hoga)
     current_bill_only = max(0.0, round(total_fixed_rent + total_water + elec_amount + other_amt - applied_minus, 2))
-    # Net Payable jo WhatsApp par mangna hai (Current + Previous Pending)
     net_payable = max(0.0, round(current_bill_only + applied_pending, 2))
 
     if other_type == "Water Tanker":
@@ -79,7 +76,6 @@ async def send_whatsapp_bill(
     if applied_minus > 0:
         notes_val += f" | Minus/Discount: -Rs.{applied_minus}"
 
-    # DB mein sirf current bill save karenge taaki pichhla pending double-count na ho
     try:
         payment = RentPayment(
             tenant_id=tenant_id,
@@ -125,7 +121,6 @@ async def send_whatsapp_bill(
         db.add(payment)
         await db.commit()
 
-    # Clickable HTTPS Pay Page Link (Net Payable ke saath)
     base_url = str(request.base_url).rstrip("/")
     note_param = urllib.parse.quote(f"Rent-{formatted_months_list[0]}")
     name_param = urllib.parse.quote(tenant.name)
@@ -134,7 +129,6 @@ async def send_whatsapp_bill(
     upi_url = f"upi://pay?pa={YOUR_UPI_ID}&pn={urllib.parse.quote(YOUR_NAME)}&am={net_payable}&cu=INR&tn={note_param}"
     qr_view_url = f"https://api.qrserver.com/v1/create-qr-code/?size=400x400&data={urllib.parse.quote(upi_url)}"
 
-    # Build Dynamic Line Items
     item_no = 5
     extra_lines = ""
     if applied_pending > 0:
@@ -167,7 +161,9 @@ async def send_whatsapp_bill(
         clean_phone = "91" + clean_phone
 
     encoded_msg = urllib.parse.quote(msg)
-    wa_web_url = f"https://api.whatsapp.com/send?phone={clean_phone}&text={encoded_msg}"
+    # Direct Native WhatsApp App Deep Link (bina web page khole direct app open karega)
+    wa_native_url = f"whatsapp://send?phone={clean_phone}&text={encoded_msg}"
+    wa_web_fallback = f"https://wa.me/{clean_phone}?text={encoded_msg}"
 
     return f"""
     <!DOCTYPE html>
@@ -175,28 +171,43 @@ async def send_whatsapp_bill(
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Opening WhatsApp...</title>
+        <title>Bill Ready - Tripathi Home Rent Manager</title>
         <script src="https://cdn.tailwindcss.com"></script>
     </head>
-    <body class="bg-slate-950 text-slate-100 flex items-center justify-center min-h-screen px-4">
-        <div class="bg-slate-900 border border-emerald-700/50 p-8 rounded-2xl max-w-md w-full text-center space-y-5 shadow-2xl">
-            <div class="text-4xl">✅</div>
-            <h2 class="text-xl font-bold text-emerald-400">Bill Saved & WhatsApp Opening...</h2>
-            <p class="text-xs text-slate-300"><b>{tenant.name}</b> ka Net Bill <b>₹{net_payable}</b> ready hai aur WhatsApp open ho raha hai.</p>
-            
-            <div class="space-y-3 pt-2">
-                <a id="wa_direct_btn" href="{wa_web_url}" class="block w-full bg-emerald-600 hover:bg-emerald-500 font-bold py-3 rounded-xl text-white text-sm shadow-lg">
-                    📲 Open WhatsApp Now
-                </a>
-                <a href="/" class="block w-full bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold py-3 rounded-xl text-slate-200 text-sm">
-                    ← Back to Dashboard
-                </a>
+    <body class="bg-slate-950 text-slate-100 flex flex-col min-h-screen">
+        <!-- Top Sticky Back Header -->
+        <div class="bg-slate-900 border-b border-slate-800 px-4 py-3 flex items-center justify-between">
+            <a href="/" class="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs px-3.5 py-2 rounded-lg shadow">
+                <span>←</span> Back to Dashboard
+            </a>
+            <span class="text-xs text-slate-400 font-semibold">Tripathi Home Rent Manager</span>
+        </div>
+
+        <div class="flex-1 flex items-center justify-center px-4">
+            <div class="bg-slate-900 border border-emerald-700/50 p-7 rounded-2xl max-w-md w-full text-center space-y-5 shadow-2xl">
+                <div class="text-4xl">✅</div>
+                <h2 class="text-xl font-bold text-emerald-400">Bill Saved!</h2>
+                <p class="text-xs text-slate-300"><b>{tenant.name}</b> ka Net Bill <b>₹{net_payable}</b> save ho gaya hai.</p>
+                
+                <div class="space-y-3 pt-2">
+                    <a id="wa_app_btn" href="{wa_native_url}" class="block w-full bg-emerald-600 hover:bg-emerald-500 font-bold py-3.5 rounded-xl text-white text-sm shadow-lg">
+                        📲 Open WhatsApp App & Send
+                    </a>
+                    <a href="{wa_web_fallback}" target="_blank" class="block w-full bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-700/40 font-semibold py-2.5 rounded-xl text-xs">
+                        🌐 Open via WhatsApp Web (Desktop)
+                    </a>
+                    <a href="/" class="block w-full bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/50 font-bold py-3 rounded-xl text-indigo-300 text-sm">
+                        ← Back to Dashboard
+                    </a>
+                </div>
             </div>
         </div>
+
         <script>
+            // Mobile par seedhe WhatsApp App kholega, aapki Rent Manager app peeche Back screen par safe rahegi
             setTimeout(function() {{
-                window.location.href = "{wa_web_url}";
-            }}, 600);
+                window.location.href = "{wa_native_url}";
+            }}, 400);
         </script>
     </body>
     </html>

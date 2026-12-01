@@ -123,7 +123,7 @@ async def send_expiry_alert(verification_id: int, db: AsyncSession = Depends(get
         clean_phone = "91" + clean_phone
 
     encoded_msg = urllib.parse.quote(msg)
-    wa_url = f"https://wa.me/{clean_phone}?text={encoded_msg}"
+    wa_url = f"whatsapp://send?phone={clean_phone}&text={encoded_msg}"
     return RedirectResponse(url=wa_url, status_code=status.HTTP_303_SEE_OTHER)
 
 # FREE DAILY AUTOMATED CRON ENDPOINT
