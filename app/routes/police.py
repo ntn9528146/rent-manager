@@ -136,22 +136,33 @@ async def check_expiries_cron(db: AsyncSession = Depends(get_db)):
     records = result.scalars().all()
     today = date.today()
 
-    expiring_soon = []
+    # Har active tenant ka sirf latest verification record group karein
+    latest_by_tenant = {}
     for v in records:
         if v.tenant and v.tenant.is_active == 1:
-            expiry_date = v.submission_date + timedelta(days=180)
-            days_left = (expiry_date - today).days
+            tid = v.tenant.id
+            if tid not in latest_by_tenant:
+                latest_by_tenant[tid] = v
+            else:
+                curr_best = latest_by_tenant[tid]
+                if (v.submission_date or date.min, v.id) > (curr_best.submission_date or date.min, curr_best.id):
+                    latest_by_tenant[tid] = v
 
-            # 15 din ya usse kam bache hone par trigger hoga
-            if days_left <= 15:
-                expiring_soon.append({
-                    "tenant_name": v.tenant.name,
-                    "room_no": v.tenant.room_number,
-                    "phone": v.tenant.phone,
-                    "police_station": v.police_station,
-                    "expiry_date": expiry_date.strftime("%d %B %Y"),
-                    "days_left": days_left
-                })
+    expiring_soon = []
+    for tid, v in latest_by_tenant.items():
+        expiry_date = v.submission_date + timedelta(days=180)
+        days_left = (expiry_date - today).days
+
+        # Sirf latest record ke expire hone me 15 din ya kam bache hone par trigger hoga
+        if days_left <= 15:
+            expiring_soon.append({
+                "tenant_name": v.tenant.name,
+                "room_no": v.tenant.room_number,
+                "phone": v.tenant.phone,
+                "police_station": v.police_station,
+                "expiry_date": expiry_date.strftime("%d %B %Y"),
+                "days_left": days_left
+            })
 
     if expiring_soon:
         body = "Namaste Nitin ji,\n\nAapke property management portal se police stayapan renewal alert:\n\n"

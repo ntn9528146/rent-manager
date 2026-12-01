@@ -271,19 +271,24 @@ async def home(request: Request, db: AsyncSession = Depends(get_db)):
             "pending_due": pending_due
         })
 
-    # Har police verification record ke liye 6-month expiry status map
+    # Har kirayedar ke sirf LATEST date wale police verification par alert track karein
     today = date.today()
     police_expiry_info = {}
     for t in active_tenants:
-        for v in t.verifications:
-            sub_dt = v.submission_date if v.submission_date else today
-            exp_dt = sub_dt + timedelta(days=180)
-            days_left = (exp_dt - today).days
-            police_expiry_info[v.id] = {
-                "expiry_str": exp_dt.strftime("%d %b %Y"),
-                "days_left": days_left,
-                "is_urgent": days_left <= 15
-            }
+        if t.verifications:
+            # Latest submission_date (aur tie hone par latest id) nikalna
+            latest_v = max(t.verifications, key=lambda x: (x.submission_date or date.min, x.id))
+            for v in t.verifications:
+                is_latest = (v.id == latest_v.id)
+                sub_dt = v.submission_date if v.submission_date else today
+                exp_dt = sub_dt + timedelta(days=180)
+                days_left = (exp_dt - today).days
+                police_expiry_info[v.id] = {
+                    "is_latest": is_latest,
+                    "expiry_str": exp_dt.strftime("%d %b %Y"),
+                    "days_left": days_left,
+                    "is_urgent": is_latest and (days_left <= 15)
+                }
 
     current_month_picker = today.strftime("%Y-%m")
     today_date = today.strftime("%Y-%m-%d")

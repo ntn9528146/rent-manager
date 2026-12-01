@@ -332,9 +332,9 @@
                                 <span class="text-xs font-bold text-rose-400 uppercase tracking-wider flex items-center gap-1.5 mb-2">
                                     <span>🛡️</span> Police Satyapan Record (6-Month Validity)
                                 </span>
-                                {% for v in t.verifications %}
-                                {% set exp_info = police_expiry_info.get(v.id, {'expiry_str': 'N/A', 'days_left': 180, 'is_urgent': False}) %}
-                                <div class="bg-slate-950 border {% if exp_info.is_urgent %}border-rose-600/60{% else %}border-slate-800{% endif %} p-2.5 rounded-lg text-xs mb-2 space-y-2">
+                                {% for v in t.verifications|sort(attribute='submission_date', reverse=True) %}
+                                {% set exp_info = police_expiry_info.get(v.id, {'is_latest': True, 'expiry_str': 'N/A', 'days_left': 180, 'is_urgent': False}) %}
+                                <div class="bg-slate-950 border {% if exp_info.is_urgent %}border-rose-600/60{% elif exp_info.is_latest %}border-emerald-700/40{% else %}border-slate-800/60 opacity-75{% endif %} p-2.5 rounded-lg text-xs mb-2 space-y-2">
                                     <div class="flex items-center justify-between">
                                         <div>
                                             <p class="font-semibold text-slate-200">
@@ -342,6 +342,11 @@
                                                 <span class="ml-2 text-[10px] px-2 py-0.5 rounded {% if v.status == 'Verified' %}bg-emerald-950 text-emerald-300 border border-emerald-700{% else %}bg-amber-950 text-amber-300 border border-amber-700{% endif %}">
                                                     {{ v.status }}
                                                 </span>
+                                                {% if exp_info.is_latest %}
+                                                <span class="ml-1 text-[10px] px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700/50">Latest Active</span>
+                                                {% else %}
+                                                <span class="ml-1 text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">Purana Record (Renewed)</span>
+                                                {% endif %}
                                             </p>
                                             <p class="text-[11px] text-slate-400 mt-0.5">
                                                 Ref No: {{ v.verification_ref_no or 'N/A' }} | Date: {{ v.submission_date }}
@@ -355,7 +360,8 @@
                                         </div>
                                     </div>
 
-                                    <!-- 15-Day Expiry Alert Banner & WhatsApp Renewal Trigger -->
+                                    {% if exp_info.is_latest %}
+                                    <!-- Sirf Latest Active Record par 15-Day Expiry Alert Banner & WhatsApp Renewal Trigger -->
                                     <div class="flex flex-wrap items-center justify-between gap-2 {% if exp_info.is_urgent %}bg-rose-950/50 border-rose-600/50 text-rose-200{% else %}bg-amber-950/30 border-amber-600/30 text-amber-300{% endif %} border px-2.5 py-1.5 rounded-lg">
                                         <div class="text-[11px]">
                                             {% if exp_info.days_left < 0 %}
@@ -366,10 +372,11 @@
                                                 <span>⏳ Valid till: <b>{{ exp_info.expiry_str }}</b> ({{ exp_info.days_left }} din bache hain)</span>
                                             {% endif %}
                                         </div>
-                                        <a href="/police/send-expiry-alert/{{ v.id }}" target="_blank" class="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] px-2.5 py-1 rounded shadow">
+                                        <a href="/police/send-expiry-alert/{{ v.id }}" class="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] px-2.5 py-1 rounded shadow">
                                             <span>📲 Send Renewal Alert</span>
                                         </a>
                                     </div>
+                                    {% endif %}
                                 </div>
                                 {% else %}
                                 <p class="text-xs text-slate-500 italic mb-2">Abhi tak police satyapan upload nahi hai.</p>
