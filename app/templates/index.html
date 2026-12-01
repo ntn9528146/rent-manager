@@ -44,7 +44,7 @@
                             <select id="wa_tenant_select" name="tenant_id" onchange="syncTenantSelect(this.value)" required class="w-full bg-slate-950 border border-emerald-700/60 rounded-lg p-2.5 text-white text-sm">
                                 <option value="">-- Choose Kirayedar --</option>
                                 {% for item in tenants_with_readings %}
-                                <option value="{{ item.tenant.id }}" data-rent="{{ item.tenant.monthly_rent }}" data-last-reading="{{ item.last_reading }}" data-pending-due="{{ item.pending_due }}">{{ item.tenant.room_number }} - {{ item.tenant.name }} (Fixed: ₹{{ item.tenant.monthly_rent }})</option>
+                                <option value="{{ item.tenant.id }}" data-rent="{{ item.tenant.monthly_rent }}" data-last-reading="{{ item.last_reading }}" data-pending-due="{{ item.pending_due }}" data-billed-months="{{ item.billed_months }}" data-pending-summary="{{ item.pending_summary }}">{{ item.tenant.room_number }} - {{ item.tenant.name }} (Fixed: ₹{{ item.tenant.monthly_rent }})</option>
                                 {% endfor %}
                             </select>
                         </div>
@@ -106,7 +106,7 @@
                             </div>
                             <div>
                                 <label class="block text-[11px] text-amber-400 font-bold">Current Reading ⚡</label>
-                                <input type="number" step="0.1" id="wa_curr_reading" name="curr_reading" required placeholder="Enter Current" oninput="calculateLiveTotal()" class="w-full bg-slate-950 border border-amber-500 rounded p-2 text-xs text-white font-semibold">
+                                <input type="number" step="0.1" id="wa_curr_reading" name="curr_reading" placeholder="Enter Current" oninput="calculateLiveTotal()" class="w-full bg-slate-950 border border-amber-500 rounded p-2 text-xs text-white font-semibold">
                             </div>
                         </div>
 
@@ -498,11 +498,45 @@
                     </div>
                 </div>
 
-                <!-- PAYMENT & METER READING HISTORY -->
-                <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 shadow-xl">
-                    <div class="flex items-center justify-between mb-4">
+                <!-- PAYMENT & METER READING HISTORY + BULK/PARTIAL SETTLEMENT -->
+                <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 shadow-xl space-y-4">
+                    <div class="flex items-center justify-between">
                         <h2 class="text-xl font-bold">Payment & Meter Reading History</h2>
                         <span id="payment_filter_notice" class="text-xs text-indigo-400 bg-indigo-950 border border-indigo-800 px-2.5 py-1 rounded-lg">Showing All</span>
+                    </div>
+
+                    <!-- BULK / PARTIAL PAYMENT SETTLEMENT BAR (Auto Month-Wise Paid & Remaining Pending) -->
+                    <div id="bulk_settle_box" style="display: none;" class="bg-gradient-to-r from-amber-950/50 to-slate-950 border border-amber-600/50 p-4 rounded-xl space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h3 class="text-xs font-extrabold uppercase tracking-wider text-amber-400">💰 Pending Rent Jama Karein (Full ya Partial Payment)</h3>
+                                <p id="bulk_settle_summary" class="text-[11px] text-slate-300 mt-0.5">Kul Pending: ₹0.0</p>
+                            </div>
+                            <span id="bulk_total_badge" class="bg-rose-950 text-rose-300 border border-rose-600/50 px-3 py-1 rounded-full text-xs font-black">Pending: ₹0.0</span>
+                        </div>
+                        <form action="/billing/settle-bulk-payment" method="POST" class="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+                            <input type="hidden" id="settle_tenant_id" name="tenant_id" value="">
+                            <div>
+                                <label class="block text-[10px] text-slate-400 mb-0.5">Kitna Paisa Mila? (₹)</label>
+                                <input type="number" step="0.01" id="settle_received_amount" name="received_amount" required placeholder="Amount" class="w-full bg-slate-900 border border-emerald-500/60 rounded p-2 text-emerald-300 font-bold">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-slate-400 mb-0.5">Payment Mode</label>
+                                <select name="payment_mode" class="w-full bg-slate-900 border border-slate-700 rounded p-2 text-white">
+                                    <option value="Online Paid">🟢 Online / UPI Paid</option>
+                                    <option value="Cash Paid">💵 Cash Paid</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-slate-400 mb-0.5">Receiver / Note</label>
+                                <input type="text" name="receiver_note" placeholder="e.g. Nitin / Cash" class="w-full bg-slate-900 border border-slate-700 rounded p-2 text-white">
+                            </div>
+                            <div class="flex items-end">
+                                <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 px-3 rounded shadow">
+                                    ✅ Mark Paid
+                                </button>
+                            </div>
+                        </form>
                     </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-xs">
@@ -838,11 +872,15 @@
             }
 
             const checkedBoxes = document.querySelectorAll('.month-checkbox:checked');
-            const monthCount = Math.max(1, checkedBoxes.length);
+            const monthCount = checkedBoxes.length;
 
             const monthCountBadge = document.getElementById('selected_month_count');
             if (monthCountBadge) {
-                monthCountBadge.innerText = monthCount + (monthCount > 1 ? ' Mahine Chune Gaye' : ' Mahina Chuna Gaya');
+                if (monthCount === 0) {
+                    monthCountBadge.innerText = '0 Mahina (Sirf Pending Bill)';
+                } else {
+                    monthCountBadge.innerText = monthCount + (monthCount > 1 ? ' Mahine Chune Gaye' : ' Mahina Chuna Gaya');
+                }
             }
 
             const totalFixedRent = singleMonthRent * monthCount;
@@ -918,6 +956,48 @@
             const pendingChk = document.getElementById('wa_include_pending');
             if (pendingInput) pendingInput.value = pendingDue;
             if (pendingChk) pendingChk.checked = (pendingDue > 0);
+
+            // Check if current month is already billed for this tenant; if yes, auto-uncheck to avoid duplicate rent
+            let billedMonthsStr = '';
+            let pendingSummaryStr = '';
+            if (waSelect && tenantId !== 'all') {
+                const opt = waSelect.querySelector(`option[value="${tenantId}"]`);
+                if (opt) {
+                    billedMonthsStr = opt.dataset.billedMonths || '';
+                    pendingSummaryStr = opt.dataset.pendingSummary || '';
+                }
+            }
+
+            const monthNamesMap = {
+                '01': 'January', '02': 'February', '03': 'March', '04': 'April',
+                '05': 'May', '06': 'June', '07': 'July', '08': 'August',
+                '09': 'September', '10': 'October', '11': 'November', '12': 'December'
+            };
+            const curPicker = "{{ current_month_picker }}";
+            document.querySelectorAll('.month-checkbox').forEach(cb => {
+                if (cb.value === curPicker) {
+                    const parts = cb.value.split('-');
+                    const labelMatch = (monthNamesMap[parts[1]] || '') + ' ' + parts[0];
+                    const alreadyBilled = billedMonthsStr.includes(cb.value) || billedMonthsStr.includes(labelMatch);
+                    cb.checked = !alreadyBilled;
+                } else {
+                    cb.checked = false;
+                }
+            });
+
+            // Show/Hide Bulk Settlement Box
+            const settleBox = document.getElementById('bulk_settle_box');
+            if (settleBox) {
+                if (tenantId !== 'all' && pendingDue > 0) {
+                    settleBox.style.display = 'block';
+                    document.getElementById('settle_tenant_id').value = tenantId;
+                    document.getElementById('settle_received_amount').value = pendingDue;
+                    document.getElementById('bulk_total_badge').innerText = 'Kul Pending: ₹' + pendingDue.toFixed(1);
+                    document.getElementById('bulk_settle_summary').innerText = pendingSummaryStr ? ('Baki Mahine: ' + pendingSummaryStr) : ('Kul Pending: ₹' + pendingDue.toFixed(1));
+                } else {
+                    settleBox.style.display = 'none';
+                }
+            }
 
             const tenantCards = document.querySelectorAll('.tenant-card');
             tenantCards.forEach(card => {

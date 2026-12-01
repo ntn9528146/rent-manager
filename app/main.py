@@ -260,15 +260,33 @@ async def home(request: Request, db: AsyncSession = Depends(get_db)):
         if p.status == "Pending":
             tenant_pending_map[p.tenant_id] = tenant_pending_map.get(p.tenant_id, 0.0) + float(p.total_paid or 0.0)
 
+    # Har kirayedar ke already billed months aur pending details nikalna
+    tenant_billed_months = {}
+    tenant_pending_details = {}
+    for p in payments:
+        tid = p.tenant_id
+        if tid not in tenant_billed_months:
+            tenant_billed_months[tid] = []
+        if p.for_month:
+            tenant_billed_months[tid].append(p.for_month.strip())
+        if p.status == "Pending":
+            if tid not in tenant_pending_details:
+                tenant_pending_details[tid] = []
+            tenant_pending_details[tid].append(f"{p.for_month}: Rs.{p.total_paid}")
+
     tenant_list_with_readings = []
     for t in active_tenants:
         rm = t.room_number.strip()
         last_rd = room_last_readings.get(rm, 0.0)
         pending_due = round(tenant_pending_map.get(t.id, 0.0), 2)
+        billed_str = ",".join(tenant_billed_months.get(t.id, []))
+        pending_summary = " | ".join(tenant_pending_details.get(t.id, []))
         tenant_list_with_readings.append({
             "tenant": t,
             "last_reading": last_rd,
-            "pending_due": pending_due
+            "pending_due": pending_due,
+            "billed_months": billed_str,
+            "pending_summary": pending_summary
         })
 
     # Har kirayedar ke sirf LATEST date wale police verification par alert track karein
