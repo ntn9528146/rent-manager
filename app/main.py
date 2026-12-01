@@ -263,13 +263,18 @@ async def home(request: Request, db: AsyncSession = Depends(get_db)):
             if rm not in room_last_readings:
                 room_last_readings[rm] = float(p.elec_curr_reading or 0.0)
 
+    tenant_pending_map = {}
+    for p in payments:
+        if p.status == 'Pending':
+            tenant_pending_map[p.tenant_id] = tenant_pending_map.get(p.tenant_id, 0.0) + float(p.total_paid or 0.0)
+
     tenant_list_with_readings = []
     for t in active_tenants:
         rm = t.room_number.strip()
         last_rd = room_last_readings.get(rm, 0.0)
         tenant_list_with_readings.append({
             "tenant": t,
-            "last_reading": last_rd
+            "last_reading": last_rd, "pending_due": round(tenant_pending_map.get(t.id, 0.0), 2)
         })
 
     current_month_picker = date.today().strftime("%Y-%m")

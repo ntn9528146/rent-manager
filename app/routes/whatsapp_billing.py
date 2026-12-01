@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Form, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from typing import List
+from typing import List, Optional
 
 from app.database import async_session, Tenant, RentPayment
 
@@ -38,6 +38,9 @@ async def send_whatsapp_bill(
     other_type: str = Form("Other"),
     other_custom_name: str = Form(""),
     other_charges: float = Form(0.0),
+    include_pending: Optional[str] = Form(None),
+    pending_amount: float = Form(0.0),
+    minus_amount: float = Form(0.0),
     db: AsyncSession = Depends(get_db)
 ):
     result = await db.execute(select(Tenant).where(Tenant.id == tenant_id))
@@ -55,7 +58,15 @@ async def send_whatsapp_bill(
     total_fixed_rent = round(single_rent * month_count, 2)
     total_water = round(DEFAULT_WATER_PER_MONTH * month_count, 2)
     other_amt = float(other_charges) if other_charges else 0.0
-    total_due = round(total_fixed_rent + total_water + elec_amount + other_amt, 2)
+
+    # Pending & Minus Calculations
+    applied_pending = round(float(pending_amount), 2) if (include_pending and pending_amount > 0) else 0.0
+    applied_minus = round(float(minus_amount), 2) if (minus_amount and minus_amount > 0) else 0.0
+
+    # Current month's own bill (jo DB mein new entry ke roop mein save hoga)
+    current_bill_only = max(0.0, round(total_fixed_rent + total_water + elec_amount + other_amt - applied_minus, 2))
+    # Net Payable jo WhatsApp par mangna hai (Current + Previous Pending)
+    net_payable = max(0.0, round(current_bill_only + applied_pending, 2))
 
     if other_type == "Water Tanker":
         other_label = "Water Tanker"
@@ -65,7 +76,10 @@ async def send_whatsapp_bill(
     notes_val = f"Bill ({months_display_str})"
     if other_amt > 0:
         notes_val += f" | {other_label}: Rs.{other_amt}"
+    if applied_minus > 0:
+        notes_val += f" | Minus/Discount: -Rs.{applied_minus}"
 
+    # DB mein sirf current bill save karenge taaki pichhla pending double-count na ho
     try:
         payment = RentPayment(
             tenant_id=tenant_id,
@@ -73,7 +87,7 @@ async def send_whatsapp_bill(
             water_bill=total_water,
             electricity_bill=elec_amount,
             other_charges=other_amt,
-            total_paid=total_due,
+            total_paid=current_bill_only,
             elec_prev_reading=prev_reading,
             elec_curr_reading=curr_reading,
             water_prev_reading=0.0,
@@ -97,7 +111,7 @@ async def send_whatsapp_bill(
             water_bill=total_water,
             electricity_bill=elec_amount,
             other_charges=other_amt,
-            total_paid=total_due,
+            total_paid=current_bill_only,
             elec_prev_reading=prev_reading,
             elec_curr_reading=curr_reading,
             water_prev_reading=0.0,
@@ -111,14 +125,23 @@ async def send_whatsapp_bill(
         db.add(payment)
         await db.commit()
 
-    # Clickable HTTPS Pay Page Link (Works directly in WhatsApp)
+    # Clickable HTTPS Pay Page Link (Net Payable ke saath)
     base_url = str(request.base_url).rstrip("/")
     note_param = urllib.parse.quote(f"Rent-{formatted_months_list[0]}")
     name_param = urllib.parse.quote(tenant.name)
-    clickable_pay_page = f"{base_url}/billing/pay?amount={total_due}&name={name_param}&note={note_param}"
+    clickable_pay_page = f"{base_url}/billing/pay?amount={net_payable}&name={name_param}&note={note_param}"
 
-    upi_url = f"upi://pay?pa={YOUR_UPI_ID}&pn={urllib.parse.quote(YOUR_NAME)}&am={total_due}&cu=INR&tn={note_param}"
+    upi_url = f"upi://pay?pa={YOUR_UPI_ID}&pn={urllib.parse.quote(YOUR_NAME)}&am={net_payable}&cu=INR&tn={note_param}"
     qr_view_url = f"https://api.qrserver.com/v1/create-qr-code/?size=400x400&data={urllib.parse.quote(upi_url)}"
+
+    # Build Dynamic Line Items
+    item_no = 5
+    extra_lines = ""
+    if applied_pending > 0:
+        extra_lines += f"{item_no}. Pichhla Baki (Previous Pending): *+₹{applied_pending}*\n"
+        item_no += 1
+    if applied_minus > 0:
+        extra_lines += f"{item_no}. Less / Adjustment (Minus): *-₹{applied_minus}*\n"
 
     msg = (
         f"Namashkar {tenant.name} ji 🙏\n\n"
@@ -129,8 +152,9 @@ async def send_whatsapp_bill(
         f"2. Bijli Bill (Last: {prev_reading} se Curr: {curr_reading} | {units} unit): *₹{elec_amount}*\n"
         f"3. Paani Charges: *₹{total_water}*\n"
         f"4. {other_label}: *₹{other_amt}*\n"
+        f"{extra_lines}"
         f"----------------------------------\n"
-        f"👉 *Kul Rashi (Total Due): ₹{total_due}*\n"
+        f"👉 *Kul Rashi (Net Payable): ₹{net_payable}*\n"
         f"----------------------------------\n\n"
         f"📲 *UPI App se Direct Pay Karein (GPay / PhonePe / Paytm):*\n{clickable_pay_page}\n\n"
         f"🖼️ *Scan QR Code:*\n{qr_view_url}\n\n"
@@ -145,7 +169,6 @@ async def send_whatsapp_bill(
     encoded_msg = urllib.parse.quote(msg)
     wa_web_url = f"https://api.whatsapp.com/send?phone={clean_phone}&text={encoded_msg}"
 
-    # Direct WhatsApp Open + Clean Back to Dashboard Screen
     return f"""
     <!DOCTYPE html>
     <html lang="hi">
@@ -159,7 +182,7 @@ async def send_whatsapp_bill(
         <div class="bg-slate-900 border border-emerald-700/50 p-8 rounded-2xl max-w-md w-full text-center space-y-5 shadow-2xl">
             <div class="text-4xl">✅</div>
             <h2 class="text-xl font-bold text-emerald-400">Bill Saved & WhatsApp Opening...</h2>
-            <p class="text-xs text-slate-300"><b>{tenant.name}</b> ka ₹{total_due} ka bill save ho gaya hai aur WhatsApp open ho raha hai.</p>
+            <p class="text-xs text-slate-300"><b>{tenant.name}</b> ka Net Bill <b>₹{net_payable}</b> ready hai aur WhatsApp open ho raha hai.</p>
             
             <div class="space-y-3 pt-2">
                 <a id="wa_direct_btn" href="{wa_web_url}" class="block w-full bg-emerald-600 hover:bg-emerald-500 font-bold py-3 rounded-xl text-white text-sm shadow-lg">
@@ -179,7 +202,6 @@ async def send_whatsapp_bill(
     </html>
     """
 
-# Tenant-Facing Clickable UPI Payment & QR Screen
 @router.get("/pay", response_class=HTMLResponse)
 async def tenant_pay_page(amount: float, name: str = "Kirayedar", note: str = "Rent"):
     upi_intent = f"upi://pay?pa={YOUR_UPI_ID}&pn={urllib.parse.quote(YOUR_NAME)}&am={amount}&cu=INR&tn={urllib.parse.quote(note)}"
@@ -198,7 +220,7 @@ async def tenant_pay_page(amount: float, name: str = "Kirayedar", note: str = "R
             <h1 class="text-lg font-bold text-indigo-400">Rent & Utility Payment</h1>
             <p class="text-xs text-slate-400">Kirayedar: <b class="text-white">{name}</b> | {note}</p>
             <div class="bg-slate-950 border border-emerald-600/40 py-3 rounded-xl">
-                <span class="text-xs text-slate-400 block">Payable Amount</span>
+                <span class="text-xs text-slate-400 block">Net Payable Amount</span>
                 <span class="text-3xl font-black text-emerald-400">₹{amount}</span>
             </div>
             <div class="bg-white p-3 rounded-xl inline-block">
