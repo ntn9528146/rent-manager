@@ -1,7 +1,7 @@
 import urllib.parse
 from datetime import datetime, date
 from fastapi import APIRouter, Depends, Form, Request, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from typing import List
@@ -12,7 +12,7 @@ router = APIRouter(prefix="/billing", tags=["billing"])
 
 DEFAULT_WATER_PER_MONTH = 100.0
 DEFAULT_ELEC_UNIT_RATE = 7.5
-YOUR_UPI_ID = "7351324716@upi"
+YOUR_UPI_ID = "7351324716@sbi"
 YOUR_NAME = "Nitin Tripathi"
 
 async def get_db():
@@ -26,8 +26,9 @@ def format_month_label(m_str: str) -> str:
     except Exception:
         return m_str
 
-@router.post("/send-whatsapp-bill")
+@router.post("/send-whatsapp-bill", response_class=HTMLResponse)
 async def send_whatsapp_bill(
+    request: Request,
     tenant_id: int = Form(...),
     selected_months: List[str] = Form(...),
     curr_reading: float = Form(...),
@@ -56,13 +57,11 @@ async def send_whatsapp_bill(
     other_amt = float(other_charges) if other_charges else 0.0
     total_due = round(total_fixed_rent + total_water + elec_amount + other_amt, 2)
 
-    # 4. Other Label decide karein
     if other_type == "Water Tanker":
         other_label = "Water Tanker"
     else:
         other_label = other_custom_name.strip() if other_custom_name.strip() else "Other Charges"
 
-    # Auto Save to DB
     notes_val = f"Bill ({months_display_str})"
     if other_amt > 0:
         notes_val += f" | {other_label}: Rs.{other_amt}"
@@ -112,11 +111,15 @@ async def send_whatsapp_bill(
         db.add(payment)
         await db.commit()
 
-    # Dynamic Payment Links
-    upi_url = f"upi://pay?pa={YOUR_UPI_ID}&pn={urllib.parse.quote(YOUR_NAME)}&am={total_due}&cu=INR&tn=Rent-{urllib.parse.quote(formatted_months_list[0])}"
+    # Clickable HTTPS Pay Page Link (Works directly in WhatsApp)
+    base_url = str(request.base_url).rstrip("/")
+    note_param = urllib.parse.quote(f"Rent-{formatted_months_list[0]}")
+    name_param = urllib.parse.quote(tenant.name)
+    clickable_pay_page = f"{base_url}/billing/pay?amount={total_due}&name={name_param}&note={note_param}"
+
+    upi_url = f"upi://pay?pa={YOUR_UPI_ID}&pn={urllib.parse.quote(YOUR_NAME)}&am={total_due}&cu=INR&tn={note_param}"
     qr_view_url = f"https://api.qrserver.com/v1/create-qr-code/?size=400x400&data={urllib.parse.quote(upi_url)}"
 
-    # Option 1 Casual + Namashkar format
     msg = (
         f"Namashkar {tenant.name} ji 🙏\n\n"
         f"Aapke is baar ke rent aur utility bill ka hisaab niche share kar raha hoon:\n\n"
@@ -129,8 +132,9 @@ async def send_whatsapp_bill(
         f"----------------------------------\n"
         f"👉 *Kul Rashi (Total Due): ₹{total_due}*\n"
         f"----------------------------------\n\n"
-        f"📲 *Direct UPI Pay Link:*\n{upi_url}\n\n"
+        f"📲 *UPI App se Direct Pay Karein (GPay / PhonePe / Paytm):*\n{clickable_pay_page}\n\n"
         f"🖼️ *Scan QR Code:*\n{qr_view_url}\n\n"
+        f"UPI ID: *{YOUR_UPI_ID}*\n"
         f"Payment hone ke baad screenshot isi number par bhej dijiyega. Dhanyawad!"
     )
 
@@ -139,8 +143,75 @@ async def send_whatsapp_bill(
         clean_phone = "91" + clean_phone
 
     encoded_msg = urllib.parse.quote(msg)
-    wa_url = f"https://wa.me/{clean_phone}?text={encoded_msg}"
-    return RedirectResponse(url=wa_url, status_code=status.HTTP_303_SEE_OTHER)
+    wa_web_url = f"https://api.whatsapp.com/send?phone={clean_phone}&text={encoded_msg}"
+
+    # Direct WhatsApp Open + Clean Back to Dashboard Screen
+    return f"""
+    <!DOCTYPE html>
+    <html lang="hi">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Opening WhatsApp...</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+    </head>
+    <body class="bg-slate-950 text-slate-100 flex items-center justify-center min-h-screen px-4">
+        <div class="bg-slate-900 border border-emerald-700/50 p-8 rounded-2xl max-w-md w-full text-center space-y-5 shadow-2xl">
+            <div class="text-4xl">✅</div>
+            <h2 class="text-xl font-bold text-emerald-400">Bill Saved & WhatsApp Opening...</h2>
+            <p class="text-xs text-slate-300"><b>{tenant.name}</b> ka ₹{total_due} ka bill save ho gaya hai aur WhatsApp open ho raha hai.</p>
+            
+            <div class="space-y-3 pt-2">
+                <a id="wa_direct_btn" href="{wa_web_url}" class="block w-full bg-emerald-600 hover:bg-emerald-500 font-bold py-3 rounded-xl text-white text-sm shadow-lg">
+                    📲 Open WhatsApp Now
+                </a>
+                <a href="/" class="block w-full bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold py-3 rounded-xl text-slate-200 text-sm">
+                    ← Back to Dashboard
+                </a>
+            </div>
+        </div>
+        <script>
+            setTimeout(function() {{
+                window.location.href = "{wa_web_url}";
+            }}, 600);
+        </script>
+    </body>
+    </html>
+    """
+
+# Tenant-Facing Clickable UPI Payment & QR Screen
+@router.get("/pay", response_class=HTMLResponse)
+async def tenant_pay_page(amount: float, name: str = "Kirayedar", note: str = "Rent"):
+    upi_intent = f"upi://pay?pa={YOUR_UPI_ID}&pn={urllib.parse.quote(YOUR_NAME)}&am={amount}&cu=INR&tn={urllib.parse.quote(note)}"
+    qr_img = f"https://api.qrserver.com/v1/create-qr-code/?size=300x300&data={urllib.parse.quote(upi_intent)}"
+    return f"""
+    <!DOCTYPE html>
+    <html lang="hi">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Pay Rent - ₹{amount}</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+    </head>
+    <body class="bg-slate-950 text-slate-100 flex items-center justify-center min-h-screen px-4">
+        <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl max-w-sm w-full text-center space-y-4 shadow-2xl">
+            <h1 class="text-lg font-bold text-indigo-400">Rent & Utility Payment</h1>
+            <p class="text-xs text-slate-400">Kirayedar: <b class="text-white">{name}</b> | {note}</p>
+            <div class="bg-slate-950 border border-emerald-600/40 py-3 rounded-xl">
+                <span class="text-xs text-slate-400 block">Payable Amount</span>
+                <span class="text-3xl font-black text-emerald-400">₹{amount}</span>
+            </div>
+            <div class="bg-white p-3 rounded-xl inline-block">
+                <img src="{qr_img}" alt="Scan QR" class="w-48 h-48 mx-auto">
+            </div>
+            <p class="text-xs text-slate-300">UPI ID: <b class="text-amber-300">{YOUR_UPI_ID}</b> ({YOUR_NAME})</p>
+            <a href="{upi_intent}" class="block w-full bg-emerald-600 hover:bg-emerald-500 font-bold py-3 rounded-xl text-white text-sm shadow-lg">
+                📲 Pay Now (GPay / PhonePe / Paytm)
+            </a>
+        </div>
+    </body>
+    </html>
+    """
 
 @router.post("/update-payment-status")
 async def update_payment_status(
